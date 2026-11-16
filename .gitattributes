@@ -1,0 +1,7 @@
+# Keep text files with LF line endings on every machine; photos and icons are binary.
+*.html text eol=lf
+*.js text eol=lf
+*.md text eol=lf
+*.webmanifest text eol=lf
+*.jpg binary
+*.png binary

@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Caderno de treino</title>
+<meta name="versao" content="2026122301">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#14213D">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -1230,7 +1231,7 @@ function vPlano(){
 }
 
 /* ---------- cópia dos registos e uso sem internet (só fora do Claude) ---------- */
-const VERSAO="16 nov 2026";
+const VERSAO="23 dez 2026";
 const OFF={total:0,feitas:0};
 let IMPORT=null;
 const quantos=(o,um,varios)=>{const n=Object.keys(o||{}).length;return n+" "+(n===1?um:varios);};
@@ -1239,8 +1240,10 @@ function vRegistos(){
   if(!S.local)return "";
   const ult=local("export");
   let h=`<h3 class="sec-t" id="registos">Os teus registos</h3><section class="form"><p class="res">Estão guardados neste aparelho: ${contagem(S)}.</p>`;
-  h+=`<p class="hint" style="margin:0">Exporta ao domingo e guarda o ficheiro no OneDrive, na pasta Treino › Registos. É a tua cópia de segurança e é por aí que o Claude lê os treinos. ${ult&&RX_DATA.test(ult)?"Última cópia: "+diaCurto(ult)+".":"Ainda não fizeste nenhuma cópia."}</p>`;
-  h+=`<button class="btn" id="exp">Exportar registos</button>`;
+  const tel=!!window.CadernoApp;
+  h+=`<p class="hint" style="margin:0">${tel?"Envia-os ao domingo para o Google Drive ou para o OneDrive (pasta Treino › Registos).":"Exporta ao domingo e guarda o ficheiro no OneDrive, na pasta Treino › Registos."} É a tua cópia de segurança e é por aí que o Claude lê os treinos. ${ult&&RX_DATA.test(ult)?"Última cópia: "+diaCurto(ult)+".":"Ainda não fizeste nenhuma cópia."}</p>`;
+  h+=`<button class="btn" id="exp">${tel?"Enviar registos":"Exportar registos"}</button>`;
+  if(tel)h+=`<button class="btn sec" id="exp-tel" style="width:100%">Guardar uma cópia no telemóvel</button>`;
   if(IMPORT){
     const dia=String(IMPORT.exportado||"").slice(0,10);
     h+=`<p class="banner">O ficheiro tem ${contagem(IMPORT.dados)}${RX_DATA.test(dia)?", exportados a "+diaCurto(dia):""}. Os dias que já existem aqui são substituídos pelos do ficheiro.</p><div class="fields"><button class="btn" id="imp-ok">Importar</button><button class="btn sec" id="imp-nao" style="width:100%">Cancelar</button></div>`;
@@ -1250,11 +1253,17 @@ function vRegistos(){
   if(OFF.total)h+=`<p class="hint" style="margin:0">${OFF.feitas>=OFF.total?"Pronta para abrir sem internet: as "+OFF.total+" fotos estão guardadas.":"A guardar as fotos para abrir sem internet: "+OFF.feitas+" de "+OFF.total+"."}</p>`;
   return h+`</section>`;
 }
-function exportar(){
+function exportar(noTelemovel){
   const d={};COLS.forEach(c=>{d[c]=JSON.parse(JSON.stringify(S[c]||{}));});
   const nome="caderno-registos-"+HOJE+".txt";
   const txt=JSON.stringify({app:"caderno-de-treino",formato:1,exportado:new Date().toISOString(),dados:d},null,1);
   const feito=()=>{local("export",HOJE);S.impMsg="";render();};
+  /* app Android: menu de partilha do telemóvel, ou o ecrã dele para guardar o ficheiro */
+  if(window.CadernoApp){
+    window.cadernoGuardado=ok=>{if(ok)feito();else{S.impMsg="O ficheiro não foi guardado.";render();}};
+    if(noTelemovel)window.CadernoApp.guardar(nome,txt);else window.CadernoApp.enviar(nome,txt);
+    return;
+  }
   let f=null;try{f=new File([txt],nome,{type:"text/plain"});}catch(e){}
   if(f&&navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:"Registos do caderno de treino"}).then(feito,()=>{});return;}
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type:"text/plain"}));a.download=nome;
@@ -1286,6 +1295,15 @@ function importar(){
 }
 /* app instalada: liga o manifesto e o service worker e guarda as fotos todas no aparelho */
 function prepararApp(){
+  if(window.CadernoApp){
+    window.cadernoVersaoNova=()=>{S.versaoNova=true;pedirRender();};
+    /* na primeira abertura entram os registos que vieram dentro da app */
+    if(!local("semente")&&!local("db:treinos"))fetch("registos.json").then(r=>r.ok?r.json():null).then(o=>{
+      if(o&&o.app==="caderno-de-treino"&&o.dados){IMPORT=o;importar();S.impMsg="";}
+      local("semente","1");
+    }).catch(()=>{});
+    return;
+  }
   if(!/^https?:$/.test(location.protocol))return;
   [["manifest","manifest.webmanifest"],["icon","icon-192.png"]].forEach(x=>{const l=document.createElement("link");l.rel=x[0];l.href=x[1];document.head.appendChild(l);});
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
@@ -1323,6 +1341,7 @@ document.addEventListener("click",e=>{
   if(ds.agua){const r=docRef(S.sel);const v=Math.max(0,Math.min(6,(Number(r.agua)||0)+0.25*Number(ds.agua)));r.agua=Math.round(v*100)/100;guardar("refeicoes",S.sel,400);render();return;}
   if(b.id==="hoje"){S.sel=HOJE<INICIO?INICIO:HOJE;render();return;}
   if(b.id==="exp"){exportar();return;}
+  if(b.id==="exp-tel"){exportar(true);return;}
   if(b.id==="imp-abrir"){const f=document.getElementById("imp-file");if(f)f.click();return;}
   if(b.id==="imp-ok"){importar();return;}
   if(b.id==="imp-nao"){IMPORT=null;S.impMsg="";render();return;}

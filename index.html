@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Caderno de treino</title>
-<meta name="versao" content="2026122301">
+<meta name="versao" content="2026122302">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#14213D">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -138,7 +138,9 @@ details.box ul{margin:0;padding-left:18px;display:grid;gap:4px;font-size:15px}
 .sets{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:6px}
 .set{display:flex;flex-direction:column;align-items:stretch;gap:3px;font:600 11px/1 var(--body);color:var(--muted);letter-spacing:.06em;text-align:center}
 .set input{width:100%;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2);font:700 22px/1 var(--display);text-align:center;padding:0 2px}
-.set.ok input{background:var(--good-soft);border-color:var(--good)}
+.set.ok .rep{background:var(--good-soft);border-color:var(--good)}
+.set label{display:flex;flex-direction:column;gap:3px}
+.set .rep-kg{height:34px;border-radius:8px;background:var(--surface);color:var(--ink);font:600 15px/1 var(--body);letter-spacing:0}
 .rep-btn{align-self:flex-start;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);padding:10px 12px;cursor:pointer;color:var(--accent-ink);font:600 14px/1 var(--body)}
 .sinais{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .sinais .lbl{margin-right:2px;font-size:13px;font-weight:600;color:var(--muted)}
@@ -775,6 +777,15 @@ function fmtCarga(ex,kg){
   if(ex.u==="ajuda")return kg>0?num(kg)+" kg de ajuda":"sem ajuda";
   return num(kg)+" kg"+(ex.u==="halter"?" por halter":ex.u==="lado"?" de cada lado":"");
 }
+/* a carga da série i: a própria (kgs), se foi escrita, ou a carga do exercício (kg) */
+const cargaOk=v=>v!=null&&isFinite(Number(v))&&Number(v)<=500?Number(v):null;
+function cargaSerie(e,i){const p=e&&Array.isArray(e.kgs)?cargaOk(e.kgs[i]):null;return p!=null?p:e?cargaOk(e.kg):null;}
+/* "20 kg × 8 · 6; 17,5 kg × 5 (de cada lado)": as séries da última vez quando a carga mudou a meio */
+function fmtSeries(ex,h){
+  const g=[];
+  h.reps.forEach((r,i)=>{if(!(r>0))return;const c=h.cargas[i],u=g[g.length-1];if(u&&u.c===c)u.r.push(r);else g.push({c,r:[r]});});
+  return g.map(x=>(x.c==null?"?":num(x.c))+" kg × "+x.r.join(" · ")).join("; ")+({lado:" (de cada lado)",halter:" (por halter)",ajuda:" (de ajuda)",lastro:" (de lastro)"}[ex.u]||"");
+}
 /* o registo que, no dia x, conta para o exercício k: devolve [chave onde está guardado, registo] */
 function regDe(x,k){
   const al=ALIAS[x]||{},ex=S.treinos[x].ex||{};
@@ -789,8 +800,15 @@ function ultimo(k,d){
     if(leve(semana(x)))continue;
     const r=regDe(x,k),e=r&&r[1];
     if(e&&Array.isArray(e.reps)&&e.reps.some(v=>Number(v)>0&&Number(v)<=max)){
-      const kg=Number(e.kg);
-      return{data:x,kg:e.kg!=null&&isFinite(kg)&&kg<=500?kg:null,reps:e.reps.map(v=>Number(v)>0&&Number(v)<=max?Number(v):0),sinal:[1,2,3].includes(e.sinal)?e.sinal:0};
+      const reps=e.reps.map(v=>Number(v)>0&&Number(v)<=max?Number(v):0),cargas=reps.map((v,i)=>v>0?cargaSerie(e,i):null);
+      const usadas=cargas.filter(c=>c!=null),varia=new Set(usadas).size>1;
+      let kg=usadas.length?usadas[0]:cargaOk(e.kg);
+      if(varia){
+        /* carga de referência: a mais exigente em que chegou ao mínimo de reps; se nenhuma, a mais fácil que usou */
+        const aj=EX[k].u==="ajuda",boas=cargas.filter((c,i)=>c!=null&&reps[i]>=EX[k].r[0]);
+        kg=boas.length?(aj?Math.min(...boas):Math.max(...boas)):(aj?Math.max(...usadas):Math.min(...usadas));
+      }
+      return{data:x,kg,cargas,varia,reps,sinal:[1,2,3].includes(e.sinal)?e.sinal:0};
     }
   }
   return null;
@@ -817,6 +835,7 @@ function sugerir(ex,hist,dl){
   }
   const kg=hist.kg;
   if(dl)return{kg,txt:semCarga?"Semana leve: metade das séries, longe da falha.":aj?`Semana leve: ${fmtCarga(ex,kg)} ou 5 kg mais, metade das séries.`:`Semana leve: ${fmtCarga(ex,kg)} ou 10% menos, metade das séries.`};
+  if(hist.varia)return{kg,txt:`Da última vez mudaste a carga a meio: tenta ${fmtCarga(ex,kg)} em todas as séries.`};
   const feitas=hist.reps.filter(r=>r>0);
   const topo=feitas.length>=Math.min(ex.s,3)&&feitas.every(r=>r>=hi);
   const baixa=feitas.some(r=>r<lo);
@@ -849,7 +868,7 @@ function cartaoEx(d,k,ex,code,dl){
   h+=`<div class="fotos">${[0,1].map(i=>`<button class="foto" data-zoom="${k}" aria-label="Ampliar a foto de ${ex.n}, posição ${i?"final":"inicial"}"><img src="fotos/${k}-${i}.jpg" width="850" height="${ex.foto==="alta"?1275:567}" loading="lazy" decoding="async" alt=""></button>`).join("")}</div>`;
   const mu=MUS_EX[k];
   if(mu)h+=`<div class="musc">${corpo(mu)}<div class="mus-leg"><p><i class="sw sw-p"></i><span><b>Principais</b>${nomesMus(mu.p)}</span></p>${mu.s.length?`<p><i class="sw sw-s"></i><span><b>Secundários</b>${nomesMus(mu.s)}</span></p>`:""}</div></div>`;
-  if(hist)h+=`<p class="hist">Última vez, ${diaCurto(hist.data)}: ${temKg?fmtCarga(ex,hist.kg)+" · ":""}${hist.reps.filter(r=>r>0).join(" · ")}${seg?" s":" reps"}${hist.sinal?`<span class="dot s${hist.sinal}"></span>${SINAL[hist.sinal].toLowerCase()}`:""}</p>`;
+  if(hist)h+=`<p class="hist">Última vez, ${diaCurto(hist.data)}: ${temKg&&hist.varia?fmtSeries(ex,hist):`${temKg?fmtCarga(ex,hist.kg)+" · ":""}${hist.reps.filter(r=>r>0).join(" · ")}${seg?" s":" reps"}`}${hist.sinal?`<span class="dot s${hist.sinal}"></span>${SINAL[hist.sinal].toLowerCase()}`:""}</p>`;
   const ant=notaAnterior(k,d);
   if(ant)h+=`<div class="nota-ant"><p><b>Nota de ${diaCurto(ant.data)}</b>${esc(ant.txt)}</p><button class="arq" data-arq="${ant.data}" data-k="${ant.k}">Arquivar</button></div>`;
   h+=`<p class="sug${sug.sobe?" up":""}">${sug.txt}</p>`;
@@ -861,7 +880,8 @@ function cartaoEx(d,k,ex,code,dl){
   for(let i=0;i<n;i++){
     const r=Number(reps[i])>0?Number(reps[i]):null,g=prev[i]>0?prev[i]:0;
     if(g&&!r)falta=true;
-    h+=`<label class="set${r?" ok":""}">S${i+1}<input class="rep" id="r-${k}-${i}" data-i="${i}" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="${seg?3:2}" value="${r||""}" placeholder="${g||faixa}" aria-label="${seg?"Segundos":"Repetições"} da série ${i+1} de ${ex.n}"></label>`;
+    const c=reg&&Array.isArray(reg.kgs)?cargaOk(reg.kgs[i]):null;
+    h+=`<div class="set${r?" ok":""}"><label>S${i+1}<input class="rep" id="r-${k}-${i}" data-i="${i}" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="${seg?3:2}" value="${r||""}" placeholder="${g||faixa}" aria-label="${seg?"Segundos":"Repetições"} da série ${i+1} de ${ex.n}"></label>${temKg?`<input class="rep-kg" data-i="${i}" inputmode="decimal" autocomplete="off" maxlength="6" value="${c!=null?num(c):""}" placeholder="${kg==null?"kg":num(kg)+" kg"}" aria-label="${aj?"Ajuda":"Carga"} da série ${i+1} de ${ex.n}, se for diferente">`:""}</div>`;
   }
   h+=`</div>`;
   if(falta)h+=`<button class="rep-btn" data-igual="${k}">Igual à última vez</button>`;
@@ -910,22 +930,53 @@ function onNota(el){
 function onKg(el){
   const k=el.closest("[data-ex]").dataset.ex,v=lerNum(el.value),t=S.treinos[S.sel],reg=t&&t.ex&&t.ex[k];
   if(v!=null&&v>500){el.value=reg&&reg.kg!=null&&Number(reg.kg)<=500?num(Number(reg.kg)):"";return;}
-  el.value=v==null?"":num(v);gravarEx(k,{kg:v});
+  el.value=v==null?"":num(v);cargaGeral(k,v);
+}
+/* muda a carga do exercício; se ele vai a meio, as séries já feitas ficam com a carga que tinham */
+function cargaGeral(k,v){
+  const e=(docTreino(S.sel).ex||{})[k]||{},n=document.querySelectorAll(`[data-ex="${k}"] .rep`).length,antes=cargaOk(e.kg);
+  const reps=Array.isArray(e.reps)?e.reps:[],feitas=reps.slice(0,n).filter(r=>Number(r)>0).length,patch={kg:v};
+  if(antes!=null&&v!=null&&antes!==v&&feitas>0&&feitas<n){
+    const kgs=[];for(let i=0;i<n;i++){const p=Array.isArray(e.kgs)?cargaOk(e.kgs[i]):null;kgs.push(p!=null?p:Number(reps[i])>0?antes:null);}
+    patch.kgs=kgs;
+  }
+  gravarEx(k,patch);pintarCargas(k);
+}
+function pintarCargas(k){
+  const e=(docTreino(S.sel).ex||{})[k]||{},g=cargaOk(e.kg);
+  document.querySelectorAll(`[data-ex="${k}"] .rep-kg`).forEach((el,i)=>{
+    const p=Array.isArray(e.kgs)?cargaOk(e.kgs[i]):null;
+    el.placeholder=g==null?"kg":num(g)+" kg";if(el!==document.activeElement)el.value=p!=null?num(p):"";
+  });
+}
+function onRepKg(el){
+  const k=el.closest("[data-ex]").dataset.ex,i=Number(el.dataset.i),e=(docTreino(S.sel).ex||{})[k]||{};
+  const v=lerNum(el.value),kgs=Array.isArray(e.kgs)?e.kgs.slice():[];
+  while(kgs.length<=i)kgs.push(null);
+  if(v!=null&&v>500){el.value=kgs[i]!=null?num(kgs[i]):"";return;}
+  kgs[i]=v;el.value=v==null?"":num(v);
+  gravarEx(k,{kgs:kgs.some(x=>x!=null)?kgs:undefined});pintarCargas(k);
 }
 function mudarKg(k,dir){
   const ex=EX[k],inp=document.getElementById("kg-"+k);if(!inp)return;
   let v=lerNum(inp.value);if(v==null)v=0;
   v=Math.min(500,Math.max(0,Math.round((v+dir*ex.inc)*100)/100));
-  inp.value=num(v);gravarEx(k,{kg:v});
+  inp.value=num(v);cargaGeral(k,v);
 }
 function igual(k){
   const d=S.sel,hist=ultimo(k,d);if(!hist)return;
   const n=document.querySelectorAll(`[data-ex="${k}"] .rep`).length;
   const t=docTreino(d),e=t.ex[k]||{};
-  const reps=Array.isArray(e.reps)?e.reps.slice():[];
-  for(let i=0;i<n;i++){while(reps.length<=i)reps.push(null);if(!(Number(reps[i])>0)&&hist.reps[i]>0)reps[i]=hist.reps[i];}
-  const patch={reps};
+  const reps=Array.isArray(e.reps)?e.reps.slice():[],kgs=Array.isArray(e.kgs)?e.kgs.slice():[];
+  const patch={reps},geral=cargaOk(e.kg)!=null?cargaOk(e.kg):hist.kg;
+  for(let i=0;i<n;i++){
+    while(reps.length<=i)reps.push(null);while(kgs.length<=i)kgs.push(null);
+    if(Number(reps[i])>0||!(hist.reps[i]>0))continue;
+    reps[i]=hist.reps[i];
+    if(hist.varia&&kgs[i]==null&&hist.cargas[i]!=null&&hist.cargas[i]!==geral)kgs[i]=hist.cargas[i];
+  }
   if(hist.kg!=null&&e.kg==null)patch.kg=hist.kg;
+  if(kgs.some(x=>x!=null))patch.kgs=kgs;
   gravarEx(k,patch);render();
 }
 function onSinal(b){
@@ -1203,6 +1254,7 @@ function vPlano(){
     <li><b>Dupla progressão.</b> Quando fazes o topo do intervalo em todas as séries, sobe 2,5 kg: de cada lado na barra, por halter nos halteres. Na máquina assistida é ao contrário: tira 2,5 kg de ajuda.</li>
     <li><b>Na barra e na leg press</b> regista só os discos de um lado, sem contar a barra, como sempre fizeste. Sem discos de 1,25 kg, cada subida na barra são 5 kg no total: depois de subir é normal caíres 2 ou 3 reps, e voltas a construir até ao topo.</li>
     <li><b>A última vez já vem carregada.</b> A carga aparece preenchida e as reps de cada série aparecem a cinzento. Se fizeste o mesmo, toca em "Igual à última vez"; se não, escreve o que mudou.</li>
+    <li><b>Carga por série.</b> Por baixo das reps de cada série há uma caixa pequena para a carga. Vazia, conta a carga de cima. Se mudares a carga de cima a meio do exercício, as séries já feitas ficam com a que usaste.</li>
     <li><b>Semáforo.</b> No fim de cada exercício marca como foi. Fácil: sobravam 3 ou mais reps, e a app manda subir. Médio: sobravam 1 ou 2, é o alvo. Difícil: foste ao limite ou falhaste reps, e a app manda repetir.</li>
     <li><b>RIR quer dizer repetições em reserva:</b> as reps que ainda conseguias fazer, com boa técnica, quando paras a série. RIR 2 nos exercícios grandes e RIR 1 no isolamento. Em défice é a carga que segura o músculo, por isso não a baixes para fazer mais reps.</li>
     <li><b>Quantas séries.</b> 4 no exercício principal de cada treino, nas elevações laterais (a tua prioridade) e nos gémeos (só treinam uma vez por semana). 3 nos outros. 2 no segundo exercício de bíceps e de tríceps do mesmo treino, onde mais séries já rendem pouco.</li>
@@ -1231,7 +1283,7 @@ function vPlano(){
 }
 
 /* ---------- cópia dos registos e uso sem internet (só fora do Claude) ---------- */
-const VERSAO="23 dez 2026";
+const VERSAO="23 dez 2026, carga por série";
 const OFF={total:0,feitas:0};
 let IMPORT=null;
 const quantos=(o,um,varios)=>{const n=Object.keys(o||{}).length;return n+" "+(n===1?um:varios);};
@@ -1359,6 +1411,7 @@ document.addEventListener("input",e=>{const el=e.target;if(!el.classList)return;
 document.addEventListener("change",e=>{
   const el=e.target;if(!el.classList)return;
   if(el.classList.contains("kg"))onKg(el);
+  else if(el.classList.contains("rep-kg"))onRepKg(el);
   else if(el.classList.contains("med"))onMed(el);
   else if(el.id==="imp-file")lerImport(el.files&&el.files[0]);
   else if(el.id==="run-seg")onRunSeg(el);

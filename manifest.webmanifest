@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Caderno de treino",
-  "short_name": "Caderno",
-  "description": "Plano de treino, corridas, refeições e medições, a funcionar sem internet.",
+  "name": "MVMM",
+  "short_name": "MVMM",
+  "description": "Melhor versão de mim mesmo: treino, corridas, refeições e medições, a funcionar sem internet.",
   "lang": "pt-PT",
   "start_url": "./",
   "scope": "./",

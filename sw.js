@@ -1,7 +1,7 @@
-/* Service worker do Caderno de treino: guarda a app, as fotos e as letras no aparelho para abrir sem internet.
+/* Service worker da app MVMM: guarda a app, as fotos e as letras no aparelho para abrir sem internet.
    A app (index.html) responde logo da cópia guardada e vai buscar a versão nova por trás; se mudou, avisa a página.
    Muda o número de APP quando mudares este ficheiro ou a lista BASE. */
-const APP="caderno-app-v1";
+const APP="caderno-app-v2";
 const BASE=["./","manifest.webmanifest","icon-192.png","icon-512.png"];
 
 self.addEventListener("install",e=>{
